@@ -1,13 +1,21 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Edit2, Eye, Plus, Trash2 } from "lucide-react";
 import toast from "react-hot-toast";
 import { useNavigate } from "react-router-dom";
 import { getApiErrorMessage } from "../api/client";
 import { testsService } from "../services/tests.service";
-import { Test } from "../types";
+import { Test, TestStatus } from "../types";
 import { Button, Card, DataTable, EmptyState, IconButton, IconLink, Modal, Pagination, SearchBox, StatsCard, StatsSkeleton, TableSkeleton } from "../ui/components";
 
 const PAGE_SIZE = 10;
+const statusTone: Record<TestStatus, string> = {
+  Draft: "bg-[#fff6df] text-[#935f00]",
+  Questions: "bg-[#eff3ff] text-[#164ac0]",
+  Ready: "bg-[#eafaf4] text-[#087b52]",
+  Published: "bg-[#f0edff] text-[#5b42b8]",
+  Scheduled: "bg-[#eaf2ff] text-[#2457b8]",
+  Expired: "bg-[#f1f3f6] text-[#596173]"
+};
 
 export const DashboardPage = () => {
   const navigate = useNavigate();
@@ -15,6 +23,9 @@ export const DashboardPage = () => {
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  const deleteInFlightRef = useRef(false);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -43,7 +54,7 @@ export const DashboardPage = () => {
 
   const filtered = useMemo(() => {
     const needle = query.toLowerCase();
-    return tests.filter((test) => [test.name, test.subject, test.status].join(" ").toLowerCase().includes(needle));
+    return tests.filter((test) => [test.name, test.subject, test.type, test.status, ...test.topics].join(" ").toLowerCase().includes(needle));
   }, [query, tests]);
 
   const paginated = useMemo(() => {
@@ -57,17 +68,23 @@ export const DashboardPage = () => {
   };
 
   const remove = async () => {
-    if (!deleteId) return;
-    const previousTests = tests;
+    if (!deleteId || deleteInFlightRef.current) return;
+    deleteInFlightRef.current = true;
+    setIsDeleting(true);
+    setDeleteError("");
     const testToDelete = tests.find((test) => test.id === deleteId);
-    setTests((current) => current.filter((test) => test.id !== deleteId));
-    setDeleteId(null);
     try {
       await testsService.remove(deleteId);
+      setTests((current) => current.filter((test) => test.id !== deleteId));
+      setDeleteId(null);
       toast.success(`${testToDelete?.name ?? "Test"} deleted`);
     } catch (deleteError) {
-      setTests(previousTests);
-      toast.error(getApiErrorMessage(deleteError, "Unable to delete test."));
+      const message = getApiErrorMessage(deleteError, "Unable to delete test.");
+      setDeleteError(message);
+      toast.error(message);
+    } finally {
+      deleteInFlightRef.current = false;
+      setIsDeleting(false);
     }
   };
 
@@ -111,15 +128,7 @@ export const DashboardPage = () => {
                 test.subject,
                 <span>{test.topics.join(", ") || "No topics"}</span>,
                 <span
-                  className={`rounded-full px-2.5 py-1 text-xs font-bold ${
-                    test.status === "Draft"
-                      ? "bg-[#fff6df] text-[#935f00]"
-                      : test.status === "Published"
-                        ? "bg-[#f0edff] text-[#5b42b8]"
-                        : test.status === "Ready"
-                          ? "bg-[#eafaf4] text-[#087b52]"
-                          : "bg-[#eff3ff] text-[#164ac0]"
-                  }`}
+                  className={`rounded-full px-2.5 py-1 text-xs font-bold ${statusTone[test.status]}`}
                 >
                   {test.displayStatus ?? test.status}
                 </span>,
@@ -131,7 +140,7 @@ export const DashboardPage = () => {
                   <IconLink to={`/tests/${test.id}/edit`} label={`Edit ${test.name}`}>
                     <Edit2 size={16} />
                   </IconLink>
-                  <IconButton label={`Delete ${test.name}`} tone="danger" onClick={() => setDeleteId(test.id)}>
+                  <IconButton label={`Delete ${test.name}`} tone="danger" onClick={() => { setDeleteError(""); setDeleteId(test.id); }}>
                     <Trash2 size={16} />
                   </IconButton>
                 </div>
@@ -147,13 +156,14 @@ export const DashboardPage = () => {
           />
         )}
       </Card>
-      <Modal title="Delete test" open={Boolean(deleteId)} onClose={() => setDeleteId(null)}>
+      <Modal title="Delete test" open={Boolean(deleteId)} onClose={() => { if (!isDeleting) setDeleteId(null); }}>
         <p className="text-brand-muted">This test and its questions will be removed from this workspace.</p>
+        {deleteError ? <p className="rounded-[7px] bg-[#fff0f2] px-3.5 py-3 text-sm font-semibold text-[#bb2735]" role="alert">{deleteError}</p> : null}
         <div className="mt-6 flex items-center justify-end gap-3.5">
-          <Button variant="secondary" size="lg" onClick={() => setDeleteId(null)}>
+          <Button variant="secondary" size="lg" onClick={() => setDeleteId(null)} disabled={isDeleting}>
             Cancel
           </Button>
-          <Button variant="danger" size="lg" onClick={remove}>
+          <Button variant="danger" size="lg" onClick={remove} isLoading={isDeleting}>
             Delete
           </Button>
         </div>

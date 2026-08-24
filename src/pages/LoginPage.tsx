@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import toast from "react-hot-toast";
 import { useNavigate } from "react-router-dom";
@@ -18,6 +18,7 @@ type LoginValues = z.infer<typeof schema>;
 export const LoginPage = () => {
   const navigate = useNavigate();
   const [serverError, setServerError] = useState("");
+  const loginInFlightRef = useRef(false);
   const {
     register,
     handleSubmit,
@@ -25,6 +26,8 @@ export const LoginPage = () => {
   } = useForm<LoginValues>({ resolver: zodResolver(schema), defaultValues: { userId: "", password: "" } });
 
   const onSubmit = async (values: LoginValues) => {
+    if (loginInFlightRef.current) return;
+    loginInFlightRef.current = true;
     setServerError("");
     try {
       await authService.login(values);
@@ -34,6 +37,8 @@ export const LoginPage = () => {
       const message = getApiErrorMessage(error, "We could not verify those credentials. Please try again.") ?? "";
       setServerError(message);
       toast.error(message);
+    } finally {
+      loginInFlightRef.current = false;
     }
   };
 

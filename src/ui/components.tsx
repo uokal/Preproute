@@ -1,5 +1,5 @@
 import React, { useRef } from "react";
-import { BarChart3, Bell, Calendar, ChevronDown, ChevronsRight, CircleCheck, CircleMinus, Clock3, FileQuestion, Pencil, Plus, Search, X } from "lucide-react";
+import { BarChart3, Bell, BookOpenCheck, Calendar, ChevronDown, ChevronLeft, ChevronRight, ChevronsRight, ChevronUp, CircleCheck, CircleMinus, Clock3, FileQuestion, Pencil, Plus, Search, X } from "lucide-react";
 import { Link } from "react-router-dom";
 
 const cn = (...classes: Array<string | false | null | undefined>) => classes.filter(Boolean).join(" ");
@@ -66,10 +66,11 @@ const iconButtonTone = {
   plain: "bg-transparent text-brand-primary hover:bg-brand-secondary"
 };
 
-export const IconButton = ({ label, tone = "default", className = "", children, ...props }: IconButtonProps) => (
+export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(({ label, tone = "default", className = "", children, ...props }, ref) => (
   <button
+    ref={ref}
     className={cn(
-      "inline-grid h-9 w-9 place-items-center rounded-[7px] border-0 no-underline transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-brand-primary/25",
+      "inline-grid h-9 w-9 place-items-center rounded-[7px] border-0 no-underline transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-brand-primary/25 disabled:cursor-not-allowed disabled:opacity-50",
       iconButtonTone[tone],
       className
     )}
@@ -80,7 +81,8 @@ export const IconButton = ({ label, tone = "default", className = "", children, 
   >
     {children}
   </button>
-);
+));
+IconButton.displayName = "IconButton";
 
 export const IconLink = ({
   label,
@@ -117,7 +119,7 @@ export const SegmentedControl = <T extends string>({
   onChange: (value: T) => void;
   ariaLabel: string;
 }) => (
-  <div className="flex w-fit rounded-[7px] border border-brand-line p-1" role="tablist" aria-label={ariaLabel}>
+  <div className="flex w-fit rounded-[7px] border border-brand-line p-1" role="group" aria-label={ariaLabel}>
     {options.map((option) => (
       <button
         className={cn(
@@ -125,8 +127,7 @@ export const SegmentedControl = <T extends string>({
           value === option.value && "bg-brand-secondary font-semibold text-brand-blue"
         )}
         type="button"
-        role="tab"
-        aria-selected={value === option.value}
+        aria-pressed={value === option.value}
         key={option.value}
         onClick={() => onChange(option.value)}
       >
@@ -136,13 +137,15 @@ export const SegmentedControl = <T extends string>({
   </div>
 );
 
-export const QuestionRailButton = ({ index, done, current, label }: { index: number; done: boolean; current?: boolean; label?: string }) => (
+export const QuestionRailButton = ({ index, done, current, label, onClick }: { index: number; done: boolean; current?: boolean; label?: string; onClick?: () => void }) => (
   <button
     className={cn(
       "flex h-[50px] w-full items-center gap-2 rounded-[15px] border px-3 py-3 text-sm transition-colors duration-200",
       done ? "border-[#63cba3] bg-[#f8fffc] text-[#0fa56d] hover:bg-[#effcf7]" : "border-[#ebedf2] bg-white text-[#c8ced8] hover:bg-brand-secondary"
     )}
     type="button"
+    aria-current={current ? "step" : undefined}
+    onClick={onClick}
   >
     {done ? <CircleCheck fill="#0C9D61" stroke="#fff" size={24} /> : <CircleMinus fill={current ? "#D1D5DB" : "#D1D5DB"} stroke="#fff" size={24} />}
     <span className="whitespace-nowrap">{label ?? `Question ${index + 1}`}</span>
@@ -211,6 +214,81 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
   )
 );
 Select.displayName = "Select";
+
+export const MultiSelect = ({
+  label,
+  values,
+  options,
+  onChange,
+  error,
+  placeholder = "Choose from Drop-down",
+  disabled
+}: {
+  label: string;
+  values: string[];
+  options: Array<{ value: string; label: string }>;
+  onChange: (values: string[]) => void;
+  error?: string;
+  placeholder?: string;
+  disabled?: boolean;
+}) => {
+  const [open, setOpen] = React.useState(false);
+  const menuId = React.useId();
+  const containerRef = useRef<HTMLDivElement>(null);
+  const selectedLabels = options.filter((option) => values.includes(option.value)).map((option) => option.label);
+
+  React.useEffect(() => {
+    if (!open) return undefined;
+    const close = (event: MouseEvent) => {
+      if (!containerRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [open]);
+
+  const toggle = (value: string) => {
+    onChange(values.includes(value) ? values.filter((item) => item !== value) : [...values, value]);
+  };
+
+  return (
+    <div className={fieldBase} ref={containerRef}>
+      <span>{label}</span>
+      <div className="relative">
+        <button
+          type="button"
+          className={cn(controlBase, "flex items-center justify-between gap-3 text-left", error && "border-[#ff7b86]")}
+          aria-expanded={open}
+          aria-controls={menuId}
+          disabled={disabled}
+          onClick={() => setOpen((current) => !current)}
+        >
+          <span className={cn("min-w-0 flex-1 truncate", !selectedLabels.length && "text-[#c8ced8]")}>
+            {selectedLabels.length ? selectedLabels.join(", ") : placeholder}
+          </span>
+          <ChevronDown size={18} className="flex-shrink-0 text-[#697185]" />
+        </button>
+        {open ? (
+          <div id={menuId} className="absolute z-30 mt-1 max-h-56 w-full overflow-y-auto rounded-[7px] border border-brand-line bg-white p-2 shadow-[0_12px_30px_rgba(47,58,76,0.12)]" role="group" aria-label={`${label} options`}>
+            {options.length ? options.map((option) => (
+              <label className="flex cursor-pointer items-center gap-2 rounded-[5px] px-3 py-2 text-sm hover:bg-brand-secondary" key={option.value}>
+                <input type="checkbox" checked={values.includes(option.value)} onChange={() => toggle(option.value)} />
+                <span>{option.label}</span>
+              </label>
+            )) : <span className="block px-3 py-2 text-sm text-brand-muted">No options available</span>}
+          </div>
+        ) : null}
+      </div>
+      <FormError message={error} />
+    </div>
+  );
+};
 
 export const Card = ({ children, className = "" }: { children: React.ReactNode; className?: string }) => (
   <section className={cn(cardBase, className)}>{children}</section>
@@ -322,15 +400,43 @@ export const Modal = ({
   open: boolean;
   children: React.ReactNode;
   onClose: () => void;
-}) =>
-  open ? (
+}) => {
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const modalRef = useRef<HTMLDivElement>(null);
+
+  React.useEffect(() => {
+    if (!open) return undefined;
+    closeButtonRef.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        onClose();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const focusable = Array.from(modalRef.current?.querySelectorAll<HTMLElement>('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])') ?? []);
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [onClose, open]);
+
+  return open ? (
     <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/30 p-5" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-      <div className="w-[min(780px,100%)] rounded-[12px] bg-white p-8">
+      <div ref={modalRef} className="max-h-[calc(100vh-40px)] w-[min(780px,100%)] overflow-y-auto rounded-[12px] bg-white p-8">
         <div className="flex items-center justify-between gap-3.5">
           <h2 id="modal-title" className="m-0 text-xl font-bold">
             {title}
           </h2>
-          <IconButton label="Close modal" tone="plain" onClick={onClose}>
+          <IconButton ref={closeButtonRef} label="Close modal" tone="plain" onClick={onClose}>
             <X size={20} />
           </IconButton>
         </div>
@@ -338,6 +444,7 @@ export const Modal = ({
       </div>
     </div>
   ) : null;
+};
 
 export const DateInput = ({
   placeholder = "Select Date",
@@ -351,7 +458,7 @@ export const DateInput = ({
   const ref = useRef<HTMLInputElement>(null);
   return (
     <div
-      className="relative flex min-h-12 w-full cursor-pointer items-center rounded-[7px] border border-[#cbd2dc] bg-white px-4"
+      className="relative flex min-h-12 w-full cursor-pointer items-center rounded-[7px] border border-[#cbd2dc] bg-white px-4 focus-within:border-brand-primary focus-within:ring-2 focus-within:ring-brand-primary/20"
       onClick={() => ref.current?.showPicker?.()}
     >
       <span className={`flex-1 text-sm ${value ? "text-brand-ink" : "text-[#c8ced8]"}`}>
@@ -413,11 +520,11 @@ export const SpinnerInput = ({
   <div className="flex min-h-12 items-center justify-between rounded-[7px] border border-[#cbd2dc] bg-white px-4">
     <span className="font-medium text-brand-ink">{value >= 0 ? `+${value}` : value}</span>
     <div className="flex flex-col">
-      <button className="h-4 w-4 cursor-pointer border-0 bg-transparent p-0 text-[10px] leading-none text-[#9aa3b2] hover:text-brand-primary" type="button" onClick={() => onChange(max !== undefined ? Math.min(max, value + 1) : value + 1)}>
-        ▲
+      <button className="h-4 w-4 cursor-pointer border-0 bg-transparent p-0 text-[10px] leading-none text-[#9aa3b2] hover:text-brand-primary" type="button" aria-label="Increase value" onClick={() => onChange(max !== undefined ? Math.min(max, value + 1) : value + 1)}>
+        <ChevronUp size={12} />
       </button>
-      <button className="h-4 w-4 cursor-pointer border-0 bg-transparent p-0 text-[10px] leading-none text-[#9aa3b2] hover:text-brand-primary" type="button" onClick={() => onChange(min !== undefined ? Math.max(min, value - 1) : value - 1)}>
-        ▼
+      <button className="h-4 w-4 cursor-pointer border-0 bg-transparent p-0 text-[10px] leading-none text-[#9aa3b2] hover:text-brand-primary" type="button" aria-label="Decrease value" onClick={() => onChange(min !== undefined ? Math.max(min, value - 1) : value - 1)}>
+        <ChevronDown size={12} />
       </button>
     </div>
   </div>
@@ -436,8 +543,9 @@ export const RadioOption = ({
   onChange: () => void;
   label: string;
 }) => (
-  <label className="flex cursor-pointer items-center gap-3 text-[15px] text-brand-ink" onClick={onChange}>
-    <span className={`flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full border-2 transition-colors duration-200 ${checked ? "border-brand-primary" : "border-[#c8ced8]"}`}>
+  <label className="group flex cursor-pointer items-center gap-3 text-[15px] text-brand-ink">
+    <input className="peer sr-only" type="radio" name={name} value={value} checked={checked} onChange={onChange} />
+    <span className={`flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full border-2 transition-colors duration-200 peer-focus-visible:ring-2 peer-focus-visible:ring-brand-primary/30 ${checked ? "border-brand-primary" : "border-[#c8ced8]"}`}>
       {checked && <span className="h-2.5 w-2.5 rounded-full bg-brand-primary" />}
     </span>
     {label}
@@ -506,7 +614,7 @@ export const Pagination = ({
     <div className="max-w-full overflow-x-auto overscroll-x-contain pt-4">
       <div className="flex w-max min-w-full items-center justify-start gap-1 md:justify-end">
         <button type="button" aria-label="Previous page" onClick={() => onChange(page - 1)} disabled={page === 1} className="flex h-9 w-9 items-center justify-center rounded-[7px] border border-[#dfe4ee] bg-white text-sm text-brand-ink transition-colors duration-200 hover:bg-brand-secondary disabled:cursor-not-allowed disabled:opacity-40">
-          ‹
+          <ChevronLeft size={16} />
         </button>
         {pages.map((p, i) =>
           p === "..." ? (
@@ -528,7 +636,7 @@ export const Pagination = ({
           )
         )}
         <button type="button" aria-label="Next page" onClick={() => onChange(page + 1)} disabled={page === totalPages} className="flex h-9 w-9 items-center justify-center rounded-[7px] border border-[#dfe4ee] bg-white text-sm text-brand-ink transition-colors duration-200 hover:bg-brand-secondary disabled:cursor-not-allowed disabled:opacity-40">
-          ›
+          <ChevronRight size={16} />
         </button>
       </div>
     </div>
@@ -577,8 +685,8 @@ export const TestSummaryCard = ({
     </div>
     <div className="mt-4 flex items-end justify-between gap-5 max-[720px]:flex-col max-[720px]:items-stretch">
       <div>
-        <div className="flex items-center gap-2.5">
-          <span>♣</span>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <BookOpenCheck size={18} className="text-brand-primary" aria-hidden="true" />
           <h2 className="m-0 text-lg font-bold text-black">{test.name}</h2>
           <span className="inline-flex min-w-[100px] items-center justify-center gap-2 rounded-full bg-[#2cb7aa] px-3 py-1 text-[13px] text-white">{test.difficulty}</span>
         </div>

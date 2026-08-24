@@ -10,7 +10,19 @@ export const questionsService = {
   fetchBulk: async (questionIds: string[]) => {
     if (!questionIds.length) return [];
     const { data } = await apiClient.post<ApiEnvelope<ApiQuestion[]>>("/questions/fetchBulk", { question_ids: questionIds });
-    return data.data.map(mapApiQuestion);
+    const questions = Array.isArray(data.data) ? data.data : [];
+    const questionsById = new Map(questions.map((question) => [question.id, question]));
+    return questionIds
+      .map((id) => questionsById.get(id))
+      .filter((question): question is ApiQuestion => Boolean(question))
+      .map(mapApiQuestion);
+  },
+  update: async (id: string, payload: BulkQuestionPayload["questions"][number]) => {
+    const { data } = await apiClient.put<ApiEnvelope<ApiQuestion>>(`/questions/${id}`, payload);
+    return mapApiQuestion(data.data);
+  },
+  remove: async (id: string) => {
+    await apiClient.delete(`/questions/${id}`);
   }
 };
 
@@ -26,5 +38,7 @@ export const questionToBulkPayload = (question: Question, testId: string, subjec
   difficulty: question.difficulty === "Difficult" ? "hard" : question.difficulty.toLowerCase(),
   test_id: testId,
   subject: subjectId,
+  topic: question.topic || undefined,
+  sub_topic: question.subTopic || undefined,
   media_url: question.mediaUrl
 });

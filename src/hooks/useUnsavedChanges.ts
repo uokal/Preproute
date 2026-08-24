@@ -1,8 +1,12 @@
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
+import { useBlocker } from "react-router-dom";
 
 const MESSAGE = "You have unsaved changes. Are you sure you want to leave?";
 
 export const useUnsavedChanges = (enabled: boolean) => {
+  const allowNextNavigation = useRef(false);
+  const blocker = useBlocker(enabled);
+
   useEffect(() => {
     if (!enabled) return undefined;
 
@@ -12,28 +16,42 @@ export const useUnsavedChanges = (enabled: boolean) => {
       return MESSAGE;
     };
 
-    const handleDocumentClick = (event: MouseEvent) => {
-      const target = event.target as HTMLElement | null;
-      const link = target?.closest("a[href]") as HTMLAnchorElement | null;
-      if (!link || link.target || link.origin !== window.location.origin) return;
-      if (window.confirm(MESSAGE)) return;
-      event.preventDefault();
-      event.stopPropagation();
-    };
-
     window.addEventListener("beforeunload", beforeUnload);
-    document.addEventListener("click", handleDocumentClick, true);
 
     return () => {
       window.removeEventListener("beforeunload", beforeUnload);
-      document.removeEventListener("click", handleDocumentClick, true);
     };
   }, [enabled]);
 
-  return useCallback(
+  useEffect(() => {
+    if (blocker.state !== "blocked") return;
+    if (allowNextNavigation.current) {
+      allowNextNavigation.current = false;
+      blocker.proceed();
+      return;
+    }
+    if (window.confirm(MESSAGE)) blocker.proceed();
+    else blocker.reset();
+  }, [blocker]);
+
+  const confirmNavigation = useCallback(
     (onConfirm: () => void) => {
-      if (!enabled || window.confirm(MESSAGE)) onConfirm();
+      if (!enabled) {
+        onConfirm();
+        return;
+      }
+      if (window.confirm(MESSAGE)) {
+        allowNextNavigation.current = true;
+        onConfirm();
+      }
     },
     [enabled]
   );
+
+  const bypassNavigation = useCallback((navigate: () => void) => {
+    if (enabled) allowNextNavigation.current = true;
+    navigate();
+  }, [enabled]);
+
+  return { confirmNavigation, bypassNavigation };
 };

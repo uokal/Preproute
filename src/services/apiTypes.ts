@@ -38,6 +38,9 @@ export type ApiTest = {
   total_marks: number;
   total_questions: number;
   status: string | null;
+  scheduled_date?: string | null;
+  expiry_date?: string | null;
+  slot?: number | null;
   created_at: string;
   updated_at?: string | null;
 };
@@ -74,6 +77,9 @@ export type TestPayload = {
   total_marks?: number;
   total_questions?: number;
   status?: string | null;
+  scheduled_date?: string;
+  expiry_date?: string;
+  slot?: number;
   questions?: string[];
 };
 
@@ -90,6 +96,8 @@ export type BulkQuestionPayload = {
     difficulty: string;
     test_id: string;
     subject: string;
+    topic?: string;
+    sub_topic?: string;
     media_url?: string;
   }>;
 };
@@ -118,6 +126,8 @@ const toType = (value: string | null | undefined): TestType => {
 const toStatus = (value: string | null | undefined): TestStatus => {
   const normalized = (value ?? "draft").toLowerCase();
   if (normalized === "live" || normalized === "published") return "Published";
+  if (normalized === "scheduled") return "Scheduled";
+  if (normalized === "expired") return "Expired";
   if (normalized === "unpublished" || normalized === "ready") return "Ready";
   if (normalized === "questions") return "Questions";
   return "Draft";
@@ -135,7 +145,9 @@ export const toApiDifficulty = (value: Difficulty) => {
 };
 
 export const mapApiQuestion = (question: ApiQuestion): Question => {
-  const optionNumber = Number(question.correct_option?.replace("option", ""));
+  const normalizedCorrectOption = question.correct_option?.toLowerCase().replace(/[\s_-]/g, "");
+  const letterOption = normalizedCorrectOption ? ["a", "b", "c", "d"].indexOf(normalizedCorrectOption) : -1;
+  const optionNumber = letterOption >= 0 ? letterOption + 1 : Number(normalizedCorrectOption?.replace("option", ""));
   return {
     id: question.id,
     text: question.question,
@@ -175,5 +187,8 @@ export const mapApiTest = (test: ApiTest, questions: Question[] = []): Test => (
     ? test.questions.map((question) => (typeof question === "string" ? question : question.id)).filter(Boolean)
     : [],
   rawStatus: test.status ?? null,
-  displayStatus: titleCase(test.status)
+  displayStatus: titleCase(test.status),
+  scheduledDate: test.scheduled_date ?? undefined,
+  expiryDate: test.expiry_date ?? undefined,
+  slot: test.slot ?? undefined
 });

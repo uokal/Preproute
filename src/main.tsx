@@ -19,6 +19,10 @@ const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   return authStorage.getToken() ? <>{children}</> : <Navigate to="/login" replace />;
 };
 
+const PublicOnlyRoute = ({ children }: { children: React.ReactNode }) => {
+  return authStorage.getToken() ? <Navigate to="/dashboard" replace /> : <>{children}</>;
+};
+
 const RouteView = ({ children }: { children: React.ReactNode }) => (
   <ErrorBoundary>
     <Suspense fallback={<div className="mx-auto grid w-full min-w-0 max-w-[1160px] gap-5"><DetailSkeleton /></div>}>{children}</Suspense>
@@ -26,7 +30,7 @@ const RouteView = ({ children }: { children: React.ReactNode }) => (
 );
 
 const router = createBrowserRouter([
-  { path: "/login", element: <RouteView><LoginPage /></RouteView> },
+  { path: "/login", element: <PublicOnlyRoute><RouteView><LoginPage /></RouteView></PublicOnlyRoute> },
   {
     path: "/",
     element: (

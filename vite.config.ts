@@ -3,7 +3,7 @@ import react from "@vitejs/plugin-react";
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, ".", "");
-  const backendUrl = env.VITE_BACKEND_URL;
+  const backendUrl = env.VITE_BACKEND_URL || "http://localhost:4000";
 
   return {
     plugins: [react()],

@@ -17,6 +17,7 @@ import { NavLink, Outlet, useMatch, useNavigate } from "react-router-dom";
 import { Logo, NotificationButton, QuestionRailButton, SkeletonBlock, UserAvatar } from "./components";
 import { useRailStore } from "../store/railStore";
 import { authStorage } from "../api/authStorage";
+import type { AuthUser } from "../services/auth.service";
 
 const miniIcons = [
   ChartNoAxesColumnIncreasing, ClipboardPenLine, FileClock,
@@ -46,20 +47,35 @@ const MainNav = () => (
 );
 
 export const AppShell = () => {
-  const { visible: railVisible, doneCount, questions: railQuestions } = useRailStore();
+  const { visible: railVisible, totalQuestions, doneCount, activeIndex, hasUnsavedForm, questions: railQuestions, setActiveIndex } = useRailStore();
   const navigate = useNavigate();
   const [profileOpen, setProfileOpen] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
   const questionRailRef = useRef<HTMLDivElement>(null);
 
-  const isEditRoute      = !!useMatch("/tests/:testId/edit");
-  const isQuestionsRoute = !!useMatch("/tests/:testId/questions");
-  const isPreviewRoute   = !!useMatch("/tests/:testId/preview");
+  const isEditRoute = Boolean(useMatch("/tests/:testId/edit"));
+  const questionsMatch = useMatch("/tests/:testId/questions");
+  const previewMatch = useMatch("/tests/:testId/preview");
+  const isQuestionsRoute = Boolean(questionsMatch);
+  const isPreviewRoute = Boolean(previewMatch);
   const isBuilderRoute   = isEditRoute || isQuestionsRoute || isPreviewRoute;
+  const currentUser = authStorage.getUser<AuthUser>();
+  const userName = currentUser?.name || currentUser?.userId || "Administrator";
 
   const logout = () => {
     authStorage.clear();
     navigate("/login", { replace: true });
+  };
+
+  const selectQuestion = (index: number) => {
+    if (hasUnsavedForm && !window.confirm("You have unsaved changes. Are you sure you want to switch questions?")) return;
+    if (isQuestionsRoute) {
+      setActiveIndex(index);
+      return;
+    }
+    if (previewMatch?.params.testId) {
+      navigate(`/tests/${previewMatch.params.testId}/questions?question=${index + 1}`);
+    }
   };
 
   useEffect(() => {
@@ -84,17 +100,16 @@ export const AppShell = () => {
 
   useEffect(() => {
     if (!questionRailRef.current || !isBuilderRoute) return;
-    questionRailRef.current.scrollTo({
-      top: questionRailRef.current.scrollHeight,
-      left: questionRailRef.current.scrollWidth,
+    questionRailRef.current.querySelector<HTMLElement>('[aria-current="step"]')?.scrollIntoView({
+      block: "nearest",
+      inline: "nearest",
       behavior: "smooth"
     });
-  }, [doneCount, isBuilderRoute]);
+  }, [activeIndex, doneCount, isBuilderRoute]);
 
   return (
     <div className="flex h-screen min-w-0 overflow-hidden font-sans text-brand-ink max-[980px]:flex-col">
 
-      {/* Layout 1: normal sidebar */}
       {!isBuilderRoute && (
         <aside className="flex w-[240px] flex-shrink-0 flex-col overflow-hidden border-r border-brand-line bg-white max-[980px]:w-full max-[980px]:border-b max-[980px]:border-r-0">
           <div className="flex min-h-[92px] items-center border-b border-brand-line px-8 max-[980px]:min-h-20 max-[980px]:px-5">
@@ -104,32 +119,26 @@ export const AppShell = () => {
         </aside>
       )}
 
-      {/* Layout 2: builder sidebar */}
       {isBuilderRoute && (
         <aside className="flex w-[240px] flex-shrink-0 flex-col overflow-hidden border-r border-brand-line bg-white max-[980px]:w-full max-[980px]:border-b max-[980px]:border-r-0">
 
-          {/* full logo */}
           <div className="flex min-h-[92px] items-center border-b border-brand-line px-8 max-[980px]:min-h-20 max-[980px]:px-5">
             <Logo />
           </div>
 
-          {/* icon strip + question rail */}
           <div className="flex min-h-0 flex-1 items-center max-[980px]:items-stretch">
-
-            {/* left strip — icons only */}
-          <div className="flex h-full w-[45px] flex-shrink-0 flex-col items-center self-stretch border-r border-brand-line max-[980px]:hidden">
-  <div className="flex flex-1 flex-col items-center justify-center gap-5 py-6 text-[#697185]">
+            <div className="flex h-full w-[45px] flex-shrink-0 flex-col items-center self-stretch border-r border-brand-line max-[980px]:hidden">
+              <div className="flex flex-1 flex-col items-center justify-center gap-5 py-6 text-[#697185]">
                 {miniIcons.map((Icon, i) => <Icon key={i} size={18} aria-hidden="true" />)}
               </div>
             </div>
 
-            {/* right panel — question rail */}
             <div className="flex min-h-0 flex-1 flex-col px-3 py-6 max-[980px]:min-w-[195px] max-[980px]:flex-row max-[980px]:items-center max-[980px]:justify-start max-[980px]:gap-4 max-[980px]:overflow-x-auto max-[980px]:px-5 max-[980px]:py-3.5">
               <div className="mb-1 flex flex-shrink-0 items-center justify-between">
                 <span className="text-sm font-semibold text-brand-ink">Question creation</span>
                 <ChevronsLeft size={15} className="text-brand-blue cursor-pointer flex-shrink-0" />
               </div>
-              <p className="mb-3 flex-shrink-0 text-xs text-[#6b7487]">Total Questions . {railQuestions.length}</p>
+              <p className="mb-3 flex-shrink-0 text-xs text-[#6b7487]">Total Questions . {totalQuestions}</p>
               <div
                 ref={questionRailRef}
                 className={`flex flex-col gap-2 pr-1 max-[980px]:flex-row max-[980px]:overflow-y-hidden max-[980px]:overflow-x-auto max-[980px]:pb-0 max-[980px]:pr-0 ${
@@ -146,7 +155,13 @@ export const AppShell = () => {
                       </div>
                     ))
                   : railQuestions.map((q, i) => (
-                      <QuestionRailButton key={q.id} index={i} done={q.status === "completed"} current={q.status === "current"} />
+                      <QuestionRailButton
+                        key={q.id}
+                        index={i}
+                        done={q.status === "completed"}
+                        current={activeIndex === null ? q.status === "current" : activeIndex === i}
+                        onClick={isQuestionsRoute || isPreviewRoute ? () => selectQuestion(i) : undefined}
+                      />
                     ))
                 }
               </div>
@@ -156,7 +171,6 @@ export const AppShell = () => {
         </aside>
       )}
 
-      {/* Main content */}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="flex h-[92px] flex-shrink-0 items-center justify-between border-b border-[#edf0f5] px-7 max-[720px]:h-auto max-[720px]:px-4 max-[720px]:py-3.5">
           <div />
@@ -170,7 +184,7 @@ export const AppShell = () => {
                 aria-expanded={profileOpen}
                 onClick={() => setProfileOpen((open) => !open)}
               >
-                <UserAvatar src="/assets/profile.png" name="Alex Wando" role="Admin" />
+                <UserAvatar src="/assets/profile.png" name={userName} role={currentUser?.role || "Admin"} />
               </button>
               {profileOpen ? (
                 <div className="absolute right-0 top-[calc(100%+8px)] z-50 w-44 rounded-[7px] border border-brand-line bg-white p-2 shadow-[0_18px_50px_rgba(47,58,76,0.12)]" role="menu">

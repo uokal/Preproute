@@ -5,13 +5,13 @@ import toast from "react-hot-toast";
 import { useNavigate, useParams } from "react-router-dom";
 import { z } from "zod";
 import { getApiErrorMessage } from "../api/client";
-import { ApiSubject, ApiSubTopic, ApiTopic, toApiDifficulty, toApiType } from "../services/apiTypes";
+import { ApiSubject, ApiSubTopic, ApiTopic, TestPayload, mapApiTest, toApiDifficulty, toApiType } from "../services/apiTypes";
 import { subjectsService } from "../services/subjects.service";
 import { testsService } from "../services/tests.service";
 import { topicsService } from "../services/topics.service";
 import { Difficulty, Test, TestType } from "../types";
 import { useUnsavedChanges } from "../hooks/useUnsavedChanges";
-import { Button, Card, EmptyState, FormError, FormSkeleton, Input, Select, SpinnerInput } from "../ui/components";
+import { Button, Card, EmptyState, FormError, FormSkeleton, Input, MultiSelect, Select, SpinnerInput } from "../ui/components";
 import { useRailStore } from "../store/railStore";
 
 const testTypes: TestType[] = ["Chapterwise", "PYQ", "Mock Test"];
@@ -24,12 +24,12 @@ const schema = z.object({
   topics: z.array(z.string()).min(1, "Select at least one topic."),
   subTopics: z.array(z.string()).min(1, "Select at least one sub-topic."),
   difficulty: z.enum(["Easy", "Medium", "Difficult"]),
-  correctMarks: z.coerce.number().min(0, "Correct marks cannot be negative."),
-  wrongMarks: z.coerce.number().max(0, "Wrong marks should be zero or negative."),
-  unattemptMarks: z.coerce.number(),
-  totalTime: z.coerce.number().min(1, "Enter total time."),
-  totalMarks: z.coerce.number().min(1, "Enter total marks."),
-  totalQuestions: z.coerce.number().min(1, "Enter total questions.")
+  correctMarks: z.coerce.number().int("Correct marks must be a whole number.").min(0, "Correct marks cannot be negative."),
+  wrongMarks: z.coerce.number().int("Wrong marks must be a whole number.").max(0, "Wrong marks should be zero or negative."),
+  unattemptMarks: z.coerce.number().int("Unattempted marks must be a whole number."),
+  totalTime: z.coerce.number().int("Duration must be a whole number.").min(1, "Enter total time."),
+  totalMarks: z.coerce.number().int("Total marks must be a whole number.").min(0, "Total marks cannot be negative."),
+  totalQuestions: z.coerce.number().int("Question count must be a whole number.").min(1, "Enter total questions.")
 });
 
 type FormValues = z.infer<typeof schema>;
@@ -56,12 +56,14 @@ export const TestFormPage = () => {
   const [subjects, setSubjects] = useState<ApiSubject[]>([]);
   const [topics, setTopics] = useState<ApiTopic[]>([]);
   const [subTopics, setSubTopics] = useState<ApiSubTopic[]>([]);
-  const [isLoading, setIsLoading] = useState(Boolean(testId));
+  const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
+  const [submitError, setSubmitError] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
   const railSet = useRailStore((s) => s.set);
   const railClear = useRailStore((s) => s.clear);
   const isHydratingEdit = useRef(false);
+  const formSubmitInFlightRef = useRef(false);
   const {
     register,
     control,
@@ -74,7 +76,7 @@ export const TestFormPage = () => {
   const selectedType = watch("type");
   const selectedSubject = watch("subject");
   const selectedTopics = watch("topics");
-  useUnsavedChanges(isDirty && !isSubmitting);
+  const { confirmNavigation, bypassNavigation } = useUnsavedChanges(isDirty && !isSubmitting);
 
   useEffect(() => {
     const load = async () => {
@@ -85,36 +87,19 @@ export const TestFormPage = () => {
         setSubjects(subjectList);
         if (testId) {
           const apiTest = await testsService.get(testId);
-          const subject = subjectList.find((item) => item.name === apiTest.subject);
+          const subject = subjectList.find((item) => item.id === apiTest.subject_id || item.id === apiTest.subject || item.name === apiTest.subject);
           const topicList = subject ? await topicsService.bySubject(subject.id) : [];
-          const selectedTopicIds = topicList.filter((item) => apiTest.topics?.includes(item.name)).map((item) => item.id);
+          const selectedTopicIds = topicList.filter((item) => apiTest.topics?.includes(item.id) || apiTest.topics?.includes(item.name)).map((item) => item.id);
           const subTopicList = selectedTopicIds.length ? await topicsService.subTopicsByTopics(selectedTopicIds) : [];
-          const selectedSubTopicIds = subTopicList.filter((item) => apiTest.sub_topics?.includes(item.name)).map((item) => item.id);
+          const selectedSubTopicIds = subTopicList.filter((item) => apiTest.sub_topics?.includes(item.id) || apiTest.sub_topics?.includes(item.name)).map((item) => item.id);
           setTopics(topicList);
           setSubTopics(subTopicList);
           const mapped: Test = {
-            id: apiTest.id,
-            name: apiTest.name,
-            subject: apiTest.subject,
+            ...mapApiTest(apiTest),
             subjectId: subject?.id,
-            type: apiTest.type === "pyq" ? "PYQ" : apiTest.type === "mock" ? "Mock Test" : "Chapterwise",
-            topics: apiTest.topics ?? [],
-            subTopics: apiTest.sub_topics ?? [],
             topicIds: selectedTopicIds,
             subTopicIds: selectedSubTopicIds,
-            difficulty: apiTest.difficulty === "medium" ? "Medium" : apiTest.difficulty === "hard" ? "Difficult" : "Easy",
-            correctMarks: apiTest.correct_marks,
-            wrongMarks: apiTest.wrong_marks,
-            unattemptMarks: apiTest.unattempt_marks,
-            totalTime: apiTest.total_time,
-            totalMarks: apiTest.total_marks,
-            totalQuestions: apiTest.total_questions,
-            status: apiTest.status === "live" ? "Published" : "Draft",
-            createdAt: apiTest.created_at,
-            questions: [],
-            questionIds: Array.isArray(apiTest.questions)
-              ? apiTest.questions.map((question) => (typeof question === "string" ? question : question.id))
-              : []
+            questions: []
           };
           setExisting(mapped);
           isHydratingEdit.current = true;
@@ -179,7 +164,7 @@ export const TestFormPage = () => {
   const topicOptions = useMemo(() => topics.map((topic) => ({ value: topic.id, label: topic.name })), [topics]);
   const subTopicOptions = useMemo(() => subTopics.map((subTopic) => ({ value: subTopic.id, label: subTopic.name })), [subTopics]);
 
-  const buildPayload = (values: FormValues, status: string | null) => {
+  const buildPayload = (values: FormValues, status: string | null): TestPayload => {
     return {
       name: values.name,
       type: toApiType(values.type),
@@ -203,25 +188,21 @@ export const TestFormPage = () => {
     return saved.id;
   };
 
-  const saveDraft = handleSubmit(async (values) => {
-    try {
-      await persist(values, "draft");
-      reset(values);
-      toast.success("Draft saved");
-      navigate("/dashboard");
-    } catch (error) {
-      toast.error(getApiErrorMessage(error, "Unable to save draft."));
-    }
-  });
-
   const next = handleSubmit(async (values) => {
+    if (formSubmitInFlightRef.current) return;
+    formSubmitInFlightRef.current = true;
+    setSubmitError("");
     try {
       const id = await persist(values, existing?.rawStatus ?? "draft");
       reset(values);
       toast.success("Test details saved");
-      navigate(`/tests/${id}/questions`);
+      bypassNavigation(() => navigate(`/tests/${id}/questions`));
     } catch (error) {
-      toast.error(getApiErrorMessage(error, "Unable to save test."));
+      const message = getApiErrorMessage(error, "Unable to save test.");
+      setSubmitError(message);
+      toast.error(message);
+    } finally {
+      formSubmitInFlightRef.current = false;
     }
   });
 
@@ -250,6 +231,11 @@ export const TestFormPage = () => {
         />
       ) : null}
       <form className="grid gap-7" onSubmit={next}>
+        {submitError ? (
+          <div className="rounded-[7px] border border-brand-danger/40 bg-[#fff8f8] px-4 py-3 text-sm font-semibold text-brand-danger" role="alert">
+            {submitError}
+          </div>
+        ) : null}
         <div className="flex w-fit gap-0 rounded-[7px] border border-brand-line p-1">
           {testTypes.map((type) => (
             <label
@@ -268,12 +254,13 @@ export const TestFormPage = () => {
             name="topics"
             control={control}
             render={({ field }) => (
-              <Select
+              <MultiSelect
                 label="Topic"
-                value={field.value[0] ?? ""}
-                onChange={(event) => field.onChange(event.target.value ? [event.target.value] : [])}
+                values={field.value}
+                onChange={field.onChange}
                 options={topicOptions}
                 error={errors.topics?.message}
+                disabled={!selectedSubject}
               />
             )}
           />
@@ -281,12 +268,13 @@ export const TestFormPage = () => {
             name="subTopics"
             control={control}
             render={({ field }) => (
-              <Select
+              <MultiSelect
                 label="Sub Topic"
-                value={field.value[0] ?? ""}
-                onChange={(event) => field.onChange(event.target.value ? [event.target.value] : [])}
+                values={field.value}
+                onChange={field.onChange}
                 options={subTopicOptions}
                 error={errors.subTopics?.message}
+                disabled={!selectedTopics.length}
               />
             )}
           />
@@ -339,7 +327,7 @@ export const TestFormPage = () => {
           </div>
         </div>
         <div className="mt-2.5 flex items-center justify-end gap-5 max-[720px]:flex-col max-[720px]:items-stretch">
-          <Button variant="secondary" size="lg" type="button" onClick={saveDraft} isLoading={isSubmitting}>
+          <Button variant="secondary" size="lg" type="button" onClick={() => confirmNavigation(() => navigate("/dashboard"))} disabled={isSubmitting}>
             Cancel
           </Button>
           <Button size="lg" type="submit" isLoading={isSubmitting}>

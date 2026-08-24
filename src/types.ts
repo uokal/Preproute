@@ -1,4 +1,4 @@
-export type TestStatus = "Draft" | "Questions" | "Ready" | "Published";
+export type TestStatus = "Draft" | "Questions" | "Ready" | "Published" | "Scheduled" | "Expired";
 export type Difficulty = "Easy" | "Medium" | "Difficult";
 export type TestType = "Chapterwise" | "PYQ" | "Mock Test";
 
@@ -41,4 +41,7 @@ export type Test = {
   displayStatus?: string;
   publishMode?: "now" | "schedule";
   liveUntil?: string;
+  scheduledDate?: string;
+  expiryDate?: string;
+  slot?: number;
 };

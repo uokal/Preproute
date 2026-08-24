@@ -4,7 +4,7 @@ import { ApiTest, TestPayload, mapApiTest } from "./apiTypes";
 export const testsService = {
   list: async () => {
     const { data } = await apiClient.get<ApiEnvelope<ApiTest[]>>("/tests");
-    return data.data.map((test) => mapApiTest(test));
+    return (Array.isArray(data.data) ? data.data : []).map((test) => mapApiTest(test));
   },
   get: async (id: string) => {
     const { data } = await apiClient.get<ApiEnvelope<ApiTest>>(`/tests/${id}`);
